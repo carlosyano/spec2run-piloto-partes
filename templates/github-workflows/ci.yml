@@ -1,0 +1,70 @@
+# CI do repositório de piloto: espelha o do MinhaPesquisa (testes, testes congelados,
+# segurança, qualidade). workflow_dispatch permite ao Spec2Run Light disparar o CI no PR
+# da tarefa, porque o push feito pelo token do Actions não dispara outros workflows.
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  testes:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: {node-version: '24', cache: npm}
+      - run: npm ci
+      - run: npm run build
+      - run: npm run typecheck:tests
+      - run: npx vitest run
+
+  testes-congelados:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 0}
+      - name: Testes não mudam fora de PR ia-test (exceto tarefas do Spec2Run Light, que têm o próprio controle)
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_REF: ${{ github.head_ref }}
+          IA_TEST: ${{ contains(github.event.pull_request.labels.*.name, 'ia-test') }}
+        run: |
+          alterados=$(git diff --name-only "$BASE_SHA"...HEAD -- tests vitest.config.ts)
+          if [ -n "$alterados" ] && [ "$IA_TEST" != "true" ] && [[ ! "$HEAD_REF" =~ ^s2r/tarefa-[0-9]+$ ]]; then
+            echo "::error::Este PR altera testes sem o rótulo ia-test:"; echo "$alterados"; exit 1
+          fi
+          echo "ok: ${alterados:-nenhum teste alterado}"
+
+  seguranca:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 0}
+      - uses: actions/setup-node@v4
+        with: {node-version: '24', cache: npm}
+      - run: npm ci
+      - name: Segredos (gitleaks)
+        run: docker run --rm -v "$PWD:/repo" zricethezav/gitleaks:v8.28.0 git /repo --redact --exit-code 1
+      - name: Análise estática (Semgrep)
+        run: |
+          pip install semgrep==1.182.1
+          semgrep scan --config p/typescript --config p/nodejs --config p/secrets --error --metrics=off src
+      - name: Dependências sem falha alta ou crítica
+        run: npm audit --omit=dev --audit-level=high
+
+  qualidade:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: {node-version: '24', cache: npm}
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run test:mutacao
