@@ -1,0 +1,3 @@
+tests/unit/digitos.test.ts
+tests/unit/mascara.test.ts
+tests/security/rnf001.test.ts
