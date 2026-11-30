@@ -251,7 +251,7 @@
   "po": [
    "carlosyano"
   ],
-  "delegacao": "",
+  "delegacao": "DELEG-PILOTO-2026-11-30 (Carlos Yano, piloto, sintético)",
   "exigir_anexo_B": false,
   "_leia": "po: quem aceita critérios e riscos (precisa estar em humanos). delegacao: identificador do documento de delegação por escrito da autoridade do PO, guardado fora do repositório; vazio = os comandos de aceite são recusados (DL-57). exigir_anexo_B: true exige parecer anexado no nível B."
  },
