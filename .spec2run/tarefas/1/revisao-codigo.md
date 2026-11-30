@@ -1,0 +1,31 @@
+# Revisão: código (consolidada de 4 partes)
+
+Cada parte foi lida em uma chamada separada do REVIEWER. Regra: qualquer parte bloqueada bloqueia; só aprova se todas as partes foram lidas e aprovadas.
+
+## Partes
+- Parte 1: APROVADO; arquivos: src/digitos.ts, src/mascara.ts
+- Parte 2: APROVADO; arquivos: tests/security/rnf001.test.ts
+- Parte 3: APROVADO; arquivos: tests/unit/digitos.test.ts
+- Parte 4: APROVADO; arquivos: tests/unit/mascara.test.ts
+
+## Achados
+- [ALTO] tests/security/rnf001.test.ts: esta parte não viu o teste de segurança. Ele precisa garantir o que o DESIGN pede na AME-001: verificar que a mensagem de erro de mascarar não contém o valor recebido e que console, process.stdout.write e process.stderr.write não são chamados, tanto no caminho de sucesso quanto nos de erro. (parte 1)
+- [ALTO] tests/unit/mascara.test.ts: esta parte não viu os testes de mascarar. Eles precisam cobrir CA-002 ("12345678901" -> "*********01"), CA-003 (10 e 12 dígitos -> erro), ERR-002 ("1234a678901" -> erro), "" -> erro e não-string -> TypeError, sem depender do texto da mensagem nem da ordem de validação (risco já registrado no DESIGN). (parte 1)
+- [ALTO] tests/unit/digitos.test.ts: esta parte não viu os testes das auxiliares. Eles precisam cobrir dígito Unicode não ASCII -> false em somenteDigitos (ADR-003), "" -> false, 10 e 12 caracteres -> false em tamanhoValido e não-string -> false nas duas. (parte 1)
+- [MELHORIA] src/mascara.ts: a constante QUANTIDADE_OCULTA = 9 e o slice(-2) dependem implicitamente de TAMANHO_IDENTIFICADOR = 11 definido em src/digitos.ts (não exportado). Se o tamanho mudar um dia, a máscara pode revelar dígitos a mais ou a menos. Sugere-se derivar um do outro (por exemplo, exportar o tamanho e calcular a quantidade oculta). Hoje o comportamento está correto porque o tamanho 11 é validado antes de montar o resultado. (parte 1)
+- [MELHORIA] src/mascara.ts: os erros de ERR-002 e CA-003 usam a classe genérica Error; quem chama só consegue distingui-los pelo texto da mensagem. A SPEC não exige distinção, então não bloqueia; uma classe própria (ou um código no erro) facilitaria o tratamento e a observação em produção sem expor o valor. (parte 1)
+- [ALTO] src/mascara.ts e src/digitos.ts: os testes desta parte detectam log só por `console.*`, `process.stdout.write` e `process.stderr.write`. Um logger importado (ex.: biblioteca de log, `node:util.debuglog`, `console.dir`/`console.table`) passaria despercebido. A parte 1 precisa garantir, por inspeção, o que o ADR-001 exige: nenhum import além de `./digitos.js` em `mascara.ts`, nenhum import em `digitos.ts` e nenhuma chamada de log de qualquer tipo. (parte 2)
+- [ALTO] src/mascara.ts: o teste de mensagem confere só `erro.message`. A parte 1 precisa garantir que o valor também não vá em outras propriedades do erro (`cause`, campos próprios), já que o erro inteiro costuma ir para o log de quem chama (AME-001). (parte 2)
+- [MELHORIA] tests/security/rnf001.test.ts: os testes de mensagem não conferem `erro.cause` nem as propriedades próprias do erro; um `expect(JSON.stringify({ ...erro, cause: erro.cause })).not.toContain(valor)` cobriria o vazamento do valor por esse caminho. (parte 2)
+- [MELHORIA] tests/security/rnf001.test.ts: `espionarSaidas` não cobre `console.dir`, `console.table` nem `console.assert`; somá-los fecha a lista de saídas do console. (parte 2)
+- [MELHORIA] tests/security/rnf001.test.ts: falta um caso com objeto que tenha `toString` (AME-002), para mostrar que `mascarar` lança `TypeError` sem chamar `toString`, e o caminho de erro da string vazia ("") não entra no teste das espias. (parte 2)
+- [MELHORIA] tests/security/rnf001.test.ts: o teste "erro da string vazia tem mensagem útil sem dado pessoal" confere só que a mensagem não está vazia; o título promete mais do que verifica (com "" não há valor para procurar na mensagem). Convém ajustar o título. (parte 2)
+- [MELHORIA] tests/unit/digitos.test.ts: o teste de entrada que não é string em `tamanhoValido` usa número, null e undefined, que não têm `length` igual a 11. Falta um caso que só a checagem `typeof` do DESIGN (ADR-004/AME-002) rejeita, como um array de 11 elementos (`Array(11).fill('1')`) ou um objeto `{ length: 11 }`. Hoje uma implementação que confere só `valor?.length === 11` passaria no teste e aceitaria esses valores. (parte 3)
+- [MELHORIA] tests/unit/digitos.test.ts: o caso `'1'.repeat(100000)` vai só para `tamanhoValido`. Repetir o caso em `somenteDigitos` (deve devolver true sem demora) exercitaria a mitigação de AME-003 (regex sem backtracking) na função que de fato usa a regex. (parte 3)
+- [MELHORIA] tests/unit/digitos.test.ts: o comentário `// @trace RF-002 ERR-002 CA-003` fica acima do primeiro `describe` só. Os testes de `tamanhoValido` (CA-003) já estão cobertos por essa linha, mas a rastreabilidade ficaria mais clara com um `@trace` em cada bloco `describe`. (parte 3)
+- [ALTO] tests/unit/digitos.test.ts: estes testes só servem se `src/digitos.ts` (parte 1, que eu não vi) exportar `somenteDigitos` e `tamanhoValido` como predicados que não lançam erro, com checagem `typeof` e regex ASCII `/^[0-9]+$/` sem flag `u`, como diz o DESIGN. A parte 1 precisa garantir isso. Ela também precisa garantir que não há registro em log do valor (RNF-001), porque este arquivo não testa log. (parte 3)
+- [MELHORIA] tests/unit/mascara.test.ts: o teste "CA-003 recusa string muito longa (AME-003)" só verifica que há erro, não que a recusa é rápida; para cobrir de fato o risco de abuso de CPU da AME-003, convém acrescentar um limite de tempo (por exemplo, o timeout do próprio `it`) ou registrar que o objetivo é só a recusa. (parte 4)
+- [MELHORIA] tests/unit/mascara.test.ts: o teste "CA-002 é pura" apenas repete chamadas com as mesmas entradas; não prova ausência de estado nem de efeito colateral (isso cabe ao teste de segurança da parte 2). Pode ser renomeado para "determinística" para não prometer mais do que verifica. (parte 4)
+- [ALTO] tests/unit/mascara.test.ts: os casos de erro (CA-003, ERR-002) usam só `toThrow()` sem conferir a mensagem, como o DESIGN decidiu; a garantia de que a mensagem de erro não inclui o valor recebido (RNF-001, ADR-001) depende de tests/security/rnf001.test.ts (parte 2) e do texto fixo das mensagens em src/mascara.ts (parte 1), que não vi. (parte 4)
+
+VEREDITO: APROVADO
