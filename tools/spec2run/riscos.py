@@ -524,12 +524,17 @@ def verificar_mitigacao(repo: str, tarefa_dir: str, cfg: dict, base: str = "orig
                    "riscos_antes": st.alvo_mitigacao, "hash_lista": lista["hash_lista"]}
 
 
-def painel(repo: str, cfg: dict) -> str:
+NOME_GRAVIDADE = {"A": "grave (o mais sério)", "B": "moderado (exige atenção do PO)", "C": "leve (o PO aceita sozinho)"}
+
+
+def painel(repo: str, cfg: dict, so_tarefa: str | None = None) -> str:
     """Painel de riscos aceitos, gerado só do registro de todas as tarefas."""
     raiz = os.path.join(repo, ".spec2run", "tarefas")
     linhas, abertas = [], []
     if os.path.isdir(raiz):
         for n in sorted(os.listdir(raiz), key=lambda x: (len(x), x)):
+            if so_tarefa is not None and n != str(so_tarefa):
+                continue
             d = os.path.join(raiz, n)
             if not os.path.isfile(os.path.join(d, "registro.jsonl")):
                 continue
@@ -538,16 +543,16 @@ def painel(repo: str, cfg: dict) -> str:
                 if e["evento"] == "DECISAO" and e["dados"].get("acao") in ("ACEITAR_RISCOS", "ACEITAR_RISCO"):
                     for r in e["dados"].get("riscos", []):
                         decl = e["dados"].get("declaracao")
-                        linhas.append((n, r["nivel"], r["regra"], e["dados"].get("nome", e["dados"]["autor"]), e["em"][:10],
-                                       (f"consultou {decl['area']} ({decl['nome_cargo']}, {decl['data']})" if decl else "sem consulta (nível C)"),
+                        linhas.append((n, NOME_GRAVIDADE.get(r["nivel"], r["nivel"]), r["regra"], e["dados"].get("nome", e["dados"]["autor"]), e["em"][:10],
+                                       (f"consultou {decl['area']} ({decl['nome_cargo']}, {decl['data']})" if decl else "sem consulta"),
                                        e["dados"].get("hash_codigo", "")[:12]))
             pend = [i for i in st.riscos_itens if i["nivel"] != "A" and i["chave"] not in st.aceitos]
             if st.fase == "RISCOS" and pend:
-                abertas.append((n, ", ".join(f"{i['id']} ({i['nivel']})" for i in pend)))
+                abertas.append((n, ", ".join(f"{i['id']} ({NOME_GRAVIDADE.get(i['nivel'], i['nivel'])})" for i in pend)))
             if st.fase == "RISCO_A":
-                abertas.append((n, "risco de nível A bloqueando"))
-    out = ["## Painel de riscos aceitos (Spec2Run 1.4)", "",
-           "| Tarefa | Nível | Regra | Aceito por | Data | Consulta | Versão do código |", "|---|---|---|---|---|---|---|"]
+                abertas.append((n, "risco grave (o mais sério) bloqueando a tarefa"))
+    out = ["## Painel de riscos aceitos", "",
+           "| Tarefa | Gravidade | Regra | Aceito por | Data | Consulta | Versão do código |", "|---|---|---|---|---|---|---|"]
     out += [f"| #{a} | {b} | {c} | {d} | {e} | {f} | `{g}` |" for a, b, c, d, e, f, g in linhas] or ["| (nenhum) | | | | | | |"]
     out += ["", "**Em aberto:** " + ("; ".join(f"#{n}: {t}" for n, t in abertas) if abertas else "nada")]
     return "\n".join(out)
@@ -557,8 +562,8 @@ def mensagem_riscos(tarefa_dir: str, st: "core.Estado") -> str:
     """Comentário do gate RISCOS: relatório da IA (explicação) mais a lista que o código montou (a verdade)."""
     c = os.path.join(tarefa_dir, "relatorio-riscos.md")
     rel = ler(c)[:30000] if os.path.exists(c) else "(o RISK_REPORTER não entregou relatório)"
-    tabela = ["| Id | Nível | O que é | Evidência (da máquina) | Consultar (nível B) |", "|---|---|---|---|---|"]
-    tabela += [f"| {i['id']} | {i['nivel']} | {i['titulo']} | {i['evidencia']} | "
+    tabela = ["| Id | Gravidade | O que é | Evidência (da máquina) | Quem consultar (risco moderado) |", "|---|---|---|---|---|"]
+    tabela += [f"| {i['id']} | {NOME_GRAVIDADE.get(i['nivel'], i['nivel'])} | {i['titulo']} | {i['evidencia']} | "
                f"{', '.join(i['consultar']) if i['nivel'] == 'B' else '-'} |" for i in st.riscos_itens]
-    return ("\n\n**Lista de riscos (montada e classificada por código, não pela IA):**\n\n" + "\n".join(tabela)
+    return ("\n\n**Lista de riscos (montada e classificada por código, não pela IA):**\n\n" + "\n".join(tabela) + "\n\n" + core.LEGENDA_RISCO
             + "\n\n**Relatório em linguagem simples (escrito pela IA; a lista acima prevalece):**\n\n" + rel)
