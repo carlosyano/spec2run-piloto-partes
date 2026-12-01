@@ -958,6 +958,11 @@ NAO_ACEITAVEIS = ("A_HASH", "A_AREA_PROTEGIDA")
 RE_ID_RISCO = r"R-\d+(?:\.\d+)?"
 
 
+def _norm_ids(txt: str) -> str:
+    """Aceita 'r-03.1', 'R03.1' ou 'r07' no começo do comando e normaliza para 'R-03.1' (o PO digita à mão)."""
+    return re.sub(r"(?<![A-Za-z0-9])[rR]-?(\d+(?:\.\d+)?)(?![A-Za-z0-9])", lambda m: "R-" + (m.group(1) if "." in m.group(1) else f"{int(m.group(1)):02d}"), txt)
+
+
 def riscos_inaceitaveis(itens: list) -> list:
     return [i for i in itens if i.get("regra") in NAO_ACEITAVEIS]
 
@@ -1860,6 +1865,19 @@ def _decidir_v14(tarefa_dir: str, cfg: dict, st: "Estado", autor: str, texto: st
                 break
         return ultimo
     if cmd in ("aceitar", "nao-aceitar"):
+        linhas = [(mm.group(1), mm.group(2).strip()) for mm in re.finditer(r"^/s2r\s+(aceitar|nao-aceitar)\b(.*)$", texto or "", re.M)]
+        if len(linhas) > 1:
+            # 2.0: o PO cola vários comandos num só comentário (ex.: um aceite por risco). Cada linha vira uma decisão
+            # própria, em ordem; se uma falha, as anteriores já valem e o erro diz qual linha parou.
+            ultimo = None
+            for n, (c1, r1) in enumerate(linhas, 1):
+                try:
+                    st_n = estado(tarefa_dir, cfg)
+                    ultimo = _decidir_v14(tarefa_dir, cfg, st_n, autor, f"/s2r {c1} {r1}", c1, r1, dict(dados))
+                except ErroFL as e:
+                    feitas = f" As {n - 1} linha(s) anteriores já foram registradas." if n > 1 else ""
+                    raise ErroFL(f"linha {n} (/s2r {c1} {r1[:60]}): {e}.{feitas}")
+            return ultimo
         if st.fase == "RISCO_A":
             raise ErroFL("há uma situação que ninguém pode aceitar, porque o registro da auditoria perdeu o valor de prova. "
                          "Comente /s2r diagnostico e leve o texto ao assistente, ou use /s2r rejeitar codigo <o que corrigir> ou /s2r cancelar")
@@ -1874,6 +1892,7 @@ def _decidir_v14(tarefa_dir: str, cfg: dict, st: "Estado", autor: str, texto: st
         def _resumo(i):
             return {"id": i["id"], "regra": i["regra"], "nivel": i["nivel"], "texto_exato": riscos.texto_exato(i)}
         if cmd == "nao-aceitar":
+            resto = _norm_ids(resto.split(None, 1)[0]) + (" " + resto.split(None, 1)[1] if len(resto.split(None, 1)) > 1 else "") if resto else resto
             m = re.match(rf"({RE_ID_RISCO}(?:\s*,?\s*{RE_ID_RISCO})*)\s+(.+)$", resto, re.S)
             if not m:
                 raise ErroFL("formato: /s2r nao-aceitar R-03.1 <motivo>")
@@ -1887,6 +1906,10 @@ def _decidir_v14(tarefa_dir: str, cfg: dict, st: "Estado", autor: str, texto: st
                          textos=[riscos.texto_exato(por_id[i]) for i in ids], motivo=m.group(2).strip()[:2000])
             return reg.anexar("DECISAO", dados)
         r = resto.strip()
+        # normaliza só o começo (os ids); a justificativa do PO fica como ele escreveu
+        mi = re.match(r"((?:[rR]-?\d+(?:\.\d+)?(?:\s*,?\s*|\s+(?:a|ate|até)\s+))+)(.*)$", r, re.S)
+        if mi:
+            r = (_norm_ids(mi.group(1)) + mi.group(2)).strip()
         # leves, em bloco: "riscos", "R-04 R-05 R-06" ou "R-04 a R-07"
         faixa = re.fullmatch(r"(R-\d+)\s+(?:a|ate|até)\s+(R-\d+)", r, re.I)
         if r.lower() == "riscos" or faixa or re.fullmatch(rf"{RE_ID_RISCO}(?:\s*,?\s*{RE_ID_RISCO})+", r):
