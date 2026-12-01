@@ -136,9 +136,13 @@ def proximos_comandos(nx: dict, st: core.Estado) -> str:
                 "\n\nSe algum não atender, troque a linha por uma destas:\n"
                 "/s2r aceite <CA> nao-atende defeito <o que você viu>\n/s2r aceite <CA> nao-atende requisito <o que você esperava>")
     if g == "RISCOS":
-        b = [i["id"] for i in st.riscos_itens if i["nivel"] == "B" and i["chave"] not in st.aceitos]
-        linhas = ["/s2r aceitar riscos          (aceita todos os riscos leves)"]
-        linhas += [f"/s2r aceitar {i} consultei: <área>; <nome e cargo>; <dd/mm/aaaa>" for i in b]
+        pend = [i for i in st.riscos_itens if i["chave"] not in st.aceitos]
+        leves = [i["id"] for i in pend if i["nivel"] == "C"]
+        linhas = []
+        if leves:
+            linhas.append(f"/s2r aceitar {leves[0]} a {leves[-1]}      (aceita os riscos leves juntos: {', '.join(leves)})"
+                          if len(leves) > 1 else f"/s2r aceitar {leves[0]}")
+        linhas += [f"/s2r aceitar {i['id']} <por que você aceita este risco>" for i in pend if i["nivel"] in ("A", "B")]
         linhas += ["", "Se não quiser aceitar um risco (a IA tenta mitigar):", "/s2r nao-aceitar <R-xx> <motivo>"]
         return "\n".join(linhas)
     if g == "RISCO_A":
